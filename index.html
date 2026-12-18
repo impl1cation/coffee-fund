@@ -240,8 +240,8 @@
 <div class="container">
   <div class="balance-card">
     <div class="label">Current Balance</div>
-    <div class="amount">$27.81</div>
-    <div class="sub">$548 contributed · $520 spent on pods & cups</div>
+    <div class="amount" id="balance-amount">…</div>
+    <div class="sub" id="balance-sub">Loading…</div>
   </div>
 
   <div class="section">
@@ -311,33 +311,42 @@
 
 <script>
 const COST_PER_DRINK = 1.50;
-const allTime = [
-  { name: "Chris", amount: 181 },
-  { name: "Marcos", amount: 140 },
-  { name: "Jose", amount: 90 },
-  { name: "Angle", amount: 40 },
-  { name: "Robbie", amount: 30 },
-  { name: "Jack", amount: 28 },
-  { name: "Travis", amount: 20 },
-  { name: "Vitaliy", amount: 16 },
-  { name: "Jason B", amount: 3 },
-];
-const recent = [
-  { name: "Chris", amount: 70.5 },
-  { name: "Robbie", amount: 20 },
-  { name: "Jack", amount: 16.5 },
-];
-function fmt(n) { return "$" + Number(n).toFixed(2).replace(/\.00$/, ""); }
-function renderTable(data, tbodyId) {
+const SHEET_CSV = "https://docs.google.com/spreadsheets/d/115X8ewLW4bXVNW4oSxUtNR8r8_3L-LeJaX6lofOJf_k/export?format=csv";
+
+function fmt(n) {
+  const abs = Math.abs(n);
+  const s = abs.toFixed(2).replace(/\.00$/, "");
+  return (n < 0 ? "-$" : "$") + s;
+}
+
+function parseCSV(text) {
+  const lines = text.trim().split(/\r?\n/);
+  const headers = lines[0].split(",");
+  return lines.slice(1).map(line => {
+    const cols = line.split(",");
+    const obj = {};
+    headers.forEach((h, i) => obj[h.trim()] = cols[i]?.trim());
+    obj.Amount = parseFloat(obj.Amount) || 0;
+    obj.Date = new Date(obj.Date);
+    return obj;
+  }).filter(r => r.Name && !isNaN(r.Amount));
+}
+
+function renderTable(rows, tbodyId) {
   const tbody = document.getElementById(tbodyId);
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="3" style="text-align:center;color:var(--muted)">No contributions in this period</td></tr>`;
+    return;
+  }
   let total = 0, html = "";
-  data.forEach(c => {
+  rows.forEach(c => {
     total += c.amount;
     html += `<tr><td class="name">${c.name}</td><td class="amount">${fmt(c.amount)}</td><td class="drinks">${Math.round(c.amount / COST_PER_DRINK)}</td></tr>`;
   });
   html += `<tr class="total-row"><td class="name">Total</td><td class="amount">${fmt(total)}</td><td class="drinks">${Math.round(total / COST_PER_DRINK)}</td></tr>`;
   tbody.innerHTML = html;
 }
+
 function updateCalc(drinksPerWeek) {
   const monthly = Math.round(drinksPerWeek * COST_PER_DRINK * 4);
   document.getElementById("slider-val").textContent = drinksPerWeek;
@@ -348,6 +357,52 @@ function updateCalc(drinksPerWeek) {
   document.getElementById("alt-text").textContent = alt;
   document.querySelectorAll(".preset").forEach(btn => btn.classList.toggle("active", parseFloat(btn.dataset.drinks) === drinksPerWeek));
 }
+
+async function loadData() {
+  try {
+    const res = await fetch(SHEET_CSV);
+    const text = await res.text();
+    const rows = parseCSV(text);
+
+    const contributions = rows.filter(r => r.Amount > 0 && r.Type === "Contribution");
+    const spent = rows.filter(r => r.Amount < 0);
+    const totalContrib = contributions.reduce((s, r) => s + r.Amount, 0);
+    const totalSpent = Math.abs(spent.reduce((s, r) => s + r.Amount, 0));
+    const balance = totalContrib - totalSpent;
+
+    document.getElementById("balance-amount").textContent = fmt(balance);
+    document.getElementById("balance-sub").textContent =
+      `${fmt(totalContrib)} contributed · ${fmt(totalSpent)} spent on pods & cups`;
+
+    // All-time by person
+    const byPerson = {};
+    contributions.forEach(r => {
+      byPerson[r.Name] = (byPerson[r.Name] || 0) + r.Amount;
+    });
+    const allTime = Object.entries(byPerson)
+      .map(([name, amount]) => ({ name, amount }))
+      .sort((a, b) => b.amount - a.amount);
+
+    // Recent: last 90 days
+    const cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - 90);
+    const recentMap = {};
+    contributions.filter(r => r.Date >= cutoff).forEach(r => {
+      recentMap[r.Name] = (recentMap[r.Name] || 0) + r.Amount;
+    });
+    const recent = Object.entries(recentMap)
+      .map(([name, amount]) => ({ name, amount }))
+      .sort((a, b) => b.amount - a.amount);
+
+    renderTable(recent, "recent-body");
+    renderTable(allTime, "alltime-body");
+  } catch (e) {
+    document.getElementById("balance-amount").textContent = "—";
+    document.getElementById("balance-sub").textContent = "Could not load data";
+    console.error(e);
+  }
+}
+
 document.getElementById("presets").addEventListener("click", e => {
   if (e.target.classList.contains("preset")) {
     const drinks = parseFloat(e.target.dataset.drinks);
@@ -367,9 +422,9 @@ document.getElementById("toggle-all").addEventListener("click", () => {
     btn.textContent = "View all-time totals";
   }
 });
-renderTable(recent, "recent-body");
-renderTable(allTime, "alltime-body");
+
 updateCalc(5);
+loadData();
 </script>
 </body>
 </html>
