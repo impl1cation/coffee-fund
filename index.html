@@ -273,6 +273,21 @@
   </div>
 
   <div class="section">
+    <h2>Recent Purchases</h2>
+    <p class="subtitle">Pods and cups (last 90 days)</p>
+    <table>
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Type</th>
+          <th class="amount">Amount</th>
+        </tr>
+      </thead>
+      <tbody id="purchases-body"></tbody>
+    </table>
+  </div>
+
+  <div class="section">
     <h2>Contribution Guide</h2>
     <p class="subtitle">Weekdays only. Suggested amount based on your pace.</p>
     <div class="calc-presets" id="presets">
@@ -396,6 +411,23 @@ async function loadData() {
 
     renderTable(recent, "recent-body");
     renderTable(allTime, "alltime-body");
+
+    // Recent purchases (last 90 days)
+    const recentPurchases = spent
+      .filter(r => r.Date >= cutoff)
+      .sort((a, b) => b.Date - a.Date)
+      .slice(0, 8); // most recent 8
+
+    const pbody = document.getElementById("purchases-body");
+    if (!recentPurchases.length) {
+      pbody.innerHTML = `<tr><td colspan="3" style="text-align:center;color:var(--muted)">No recent purchases</td></tr>`;
+    } else {
+      pbody.innerHTML = recentPurchases.map(r => {
+        const d = r.Date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+        const type = r.Type === "Cups" ? "Cups" : "Pods";
+        return `<tr><td>${d}</td><td>${type}</td><td class="amount">${fmt(r.Amount)}</td></tr>`;
+      }).join("");
+    }
   } catch (e) {
     document.getElementById("balance-amount").textContent = "—";
     document.getElementById("balance-sub").textContent = "Could not load data";
